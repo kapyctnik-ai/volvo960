@@ -53,6 +53,7 @@ class VolvoApp : Application() {
     private fun applyPowerMode() {
         if (!::transport.isInitialized || !::vehicleData.isInitialized) return
         val lowPower = !(uiVisible && screenOn)
+        transport.uiVisible = uiVisible
         transport.setLowPower(lowPower)
         vehicleData.lowPower = lowPower
     }

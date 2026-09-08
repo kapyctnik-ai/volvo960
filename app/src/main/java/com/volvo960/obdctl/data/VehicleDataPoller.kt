@@ -411,9 +411,12 @@ class VehicleDataPoller(
         ) {
             lastLinkResetAtMs = now
             datalessResets++
-            if (datalessResets >= MAX_DATALESS_RESETS) {
+            if (datalessResets >= MAX_DATALESS_RESETS && !transport.uiVisible) {
                 // Several full rebuilds of the link, each given a minute, and
-                // not one reading. Nobody is driving this.
+                // not one reading. Nobody is driving this — and nobody is
+                // watching either; with the dashboard on screen we keep
+                // resetting instead, because the person waiting for the car
+                // to answer should not have the app quit in their face.
                 transport.abandon("машина не отвечает, $datalessResets перезапуска подряд")
             } else {
                 transport.resetLink("нет данных ${silentFor / 1000} с")

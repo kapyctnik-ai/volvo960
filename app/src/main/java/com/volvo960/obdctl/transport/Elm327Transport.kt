@@ -47,6 +47,13 @@ class Elm327Transport(
         private const val MAX_ATTEMPTS = 5
 
         /**
+         * While the dashboard is on screen the policy above is wrong: somebody
+         * is sitting in the car waiting, and a three-minute pause looks like
+         * nothing happening at all. So: retry this often, and never give up.
+         */
+        private const val VISIBLE_RETRY_MS = 4_000L
+
+        /**
          * A socket that is open but answers nothing is not a connection. Past
          * this, the link is torn down and the reconnect policy takes over —
          * without it a dongle driven away in the car left the app "connected"
@@ -101,8 +108,30 @@ class Elm327Transport(
     @Volatile var lastWorkingLink: String? = null
     @Volatile var onLinkWorked: ((String) -> Unit)? = null
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Replaced, never left cancelled. An earlier version cancelled this scope
+     * in [release] and kept the object; every later connect, reconnect and
+     * disconnect launched into a dead scope and silently did nothing — the app
+     * sat on "gave up" answering no button until its process was killed.
+     */
+    private var scope = newScope()
     private val mutex = Mutex()
+
+    private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Bumped whenever the current connection loop is superseded. A loop that
+     * wakes from a sleep or a blocking open checks it before touching state,
+     * so a stale attempt can never overwrite a newer disconnect or reconnect.
+     */
+    @Volatile private var loopGeneration = 0
+
+    /** True while the dashboard is on screen; see [VISIBLE_RETRY_MS]. */
+    @Volatile var uiVisible = false
+
+    /** Whether a connection loop is actually running right now. */
+    val isAttempting: Boolean
+        get() = connectionJob?.isActive == true
 
     @Volatile private var link: ObdLink? = null
 
@@ -137,8 +166,14 @@ class Elm327Transport(
     fun connect(device: BluetoothDevice) {
         targetDevice = device
         autoReconnect = true
+        startLoop(device)
+    }
+
+    private fun startLoop(device: BluetoothDevice) {
+        loopGeneration++
+        val gen = loopGeneration
         connectionJob?.cancel()
-        connectionJob = scope.launch { connectLoop(device) }
+        connectionJob = scope.launch { connectLoop(device, gen) }
     }
 
     /**
@@ -155,20 +190,25 @@ class Elm327Transport(
     fun forceReconnect(device: BluetoothDevice) {
         targetDevice = device
         autoReconnect = true
+        loopGeneration++
         connectionJob?.cancel()
         closeQuietly()
         _connectionState.value = ConnectionState.Connecting
         lastReplyAtMs = SystemClock.elapsedRealtime()
-        connectionJob = scope.launch { connectLoop(device) }
+        startLoop(device)
     }
 
+    /**
+     * Stops trying. The state changes right here, before anything else, so the
+     * button that called this shows its effect at once; the sockets are closed
+     * in the background because closing can block.
+     */
     fun disconnect() {
         autoReconnect = false
+        loopGeneration++
         connectionJob?.cancel()
-        scope.launch {
-            closeQuietly()
-            _connectionState.value = ConnectionState.Disconnected
-        }
+        _connectionState.value = ConnectionState.Disconnected
+        scope.launch { closeQuietly() }
     }
 
     /**
@@ -183,8 +223,11 @@ class Elm327Transport(
     /** Fully tears down the transport; call from service onDestroy. */
     fun release() {
         autoReconnect = false
+        loopGeneration++
+        connectionJob?.cancel()
         closeQuietly()
         scope.cancel()
+        scope = newScope()
     }
 
     suspend fun sendRaw(
@@ -251,6 +294,7 @@ class Elm327Transport(
      */
     fun abandon(reason: String) {
         autoReconnect = false
+        loopGeneration++
         connectionJob?.cancel()
         closeQuietly()
         _connectionState.value = ConnectionState.GaveUp(reason)
@@ -322,39 +366,70 @@ class Elm327Transport(
         }
     }
 
-    private suspend fun connectLoop(device: BluetoothDevice) {
+    private suspend fun connectLoop(device: BluetoothDevice, gen: Int) {
         var attempt = 0
         var lastReason = "нет связи с адаптером"
-        while (autoReconnect && attempt < MAX_ATTEMPTS) {
+        while (autoReconnect && gen == loopGeneration) {
             _connectionState.value = ConnectionState.Connecting
-            val failure = tryConnectOnce(device)
+            val failure = tryConnectOnce(device, gen)
+            if (!autoReconnect || gen != loopGeneration) return
             if (failure == null) return
             lastReason = failure
+            if (uiVisible) {
+                // Somebody is watching: try again in a few seconds, and keep
+                // doing so for as long as they watch. The give-up policy is
+                // for a phone left alone with a dead car.
+                attempt = 0
+                _connectionState.value = ConnectionState.Failed("$failure — повтор через ${VISIBLE_RETRY_MS / 1000} с")
+                if (!sleepUnlessSuperseded(VISIBLE_RETRY_MS, gen)) return
+                continue
+            }
             attempt++
             if (attempt >= MAX_ATTEMPTS) break
-            if (!autoReconnect) return
             val delayMs = RECONNECT_DELAYS_MS[minOf(attempt - 1, RECONNECT_DELAYS_MS.size - 1)]
             _connectionState.value = ConnectionState.Failed(
                 "$failure — попытка ${attempt + 1}/$MAX_ATTEMPTS через ${delayMs / 1000} с"
             )
-            delay(delayMs)
+            if (!sleepUnlessSuperseded(delayMs, gen)) return
         }
-        if (!autoReconnect) return
+        if (!autoReconnect || gen != loopGeneration) return
         autoReconnect = false
         _connectionState.value = ConnectionState.GaveUp(lastReason)
         logger.logError("сдался после $MAX_ATTEMPTS попыток: $lastReason")
         onGaveUp?.invoke()
     }
 
+    /**
+     * Sleeps for [ms] in short slices. Returns false when this loop has been
+     * superseded meanwhile; returns true early when the dashboard came to the
+     * front, because then the next attempt is wanted now, not in three minutes.
+     */
+    private suspend fun sleepUnlessSuperseded(ms: Long, gen: Int): Boolean {
+        val visibleAtStart = uiVisible
+        val until = SystemClock.elapsedRealtime() + ms
+        while (true) {
+            val left = until - SystemClock.elapsedRealtime()
+            if (left <= 0) return true
+            delay(minOf(500L, left))
+            if (!autoReconnect || gen != loopGeneration) return false
+            if (!visibleAtStart && uiVisible) return true
+        }
+    }
+
     /** Returns null on success, or the reason it failed. */
-    private suspend fun tryConnectOnce(device: BluetoothDevice): String? {
+    private suspend fun tryConnectOnce(device: BluetoothDevice, gen: Int): String? {
         var lastError: String? = null
         for (candidate in candidateLinks(device)) {
+            if (gen != loopGeneration) return "отменено"
             closeQuietly()
             pendingLink = candidate
             try {
                 withContext(Dispatchers.IO) { candidate.open() }
                 pendingLink = null
+                if (gen != loopGeneration) {
+                    candidate.close()
+                    return "отменено"
+                }
                 link = candidate
                 candidate.setLowPower(lowPowerRequested)
                 lastReplyAtMs = SystemClock.elapsedRealtime()
@@ -490,15 +565,12 @@ class Elm327Transport(
         if (_connectionState.value !is ConnectionState.Connected) return
         _connectionState.value = ConnectionState.Failed(reason)
         closeQuietly()
-        if (SystemClock.elapsedRealtime() - lastReplyAtMs >= ABANDON_AFTER_SILENT_MS) {
+        if (SystemClock.elapsedRealtime() - lastReplyAtMs >= ABANDON_AFTER_SILENT_MS && !uiVisible) {
             abandon(reason)
             return
         }
         if (autoReconnect) {
-            val device = targetDevice
-            if (device != null) {
-                connectionJob = scope.launch { connectLoop(device) }
-            }
+            targetDevice?.let { startLoop(it) }
         }
     }
 

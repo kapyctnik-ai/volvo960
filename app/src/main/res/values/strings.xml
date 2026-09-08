@@ -7,7 +7,8 @@
     <string name="status_disconnected">Отключено</string>
     <string name="status_connecting">Подключение…</string>
     <string name="status_no_device">Адаптер не найден</string>
-    <string name="action_disconnect">Отключить</string>
+    <string name="action_disconnect">Отключить и больше не пытаться</string>
+    <string name="disconnected_toast">Отключено. Попытки остановлены — «Подключиться заново» начнёт с нуля</string>
     <string name="action_choose_device">Выбрать адаптер</string>
     <string name="action_cancel">Отмена</string>
     <string name="confirm_disconnect">Отключиться от адаптера?</string>
@@ -48,7 +49,7 @@
     <string name="dash_status_disconnected">Нет связи · нажмите, чтобы выбрать адаптер</string>
     <string name="dash_status_connecting">Подключение…</string>
     <string name="dash_status_connected">%1$s</string>
-    <string name="dash_status_failed">Ошибка: %1$s</string>
+    <string name="dash_status_failed">Нет связи: %1$s</string>
     <string name="dash_status_gave_up">Сдался: %1$s · приложение закрыто</string>
     <string name="gears_reset_confirm">Забыть выученные передаточные числа? Приложение переучится за одну поездку — нужно после смены резины или коробки.</string>
     <string name="trip_reset_confirm">Обнулить trip и расход за поездку?</string>

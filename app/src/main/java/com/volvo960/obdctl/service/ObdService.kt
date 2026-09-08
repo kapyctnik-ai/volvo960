@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -15,7 +17,6 @@ import com.volvo960.obdctl.R
 import com.volvo960.obdctl.VolvoApp
 import com.volvo960.obdctl.transport.ConnectionState
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
@@ -260,11 +261,11 @@ class ObdService : LifecycleService() {
         stopSelf()
         if (kill) {
             // Give the notification a moment to land, then take the process
-            // down — Activities included.
-            lifecycleScope.launch {
-                delay(600)
-                exitProcess(0)
-            }
+            // down — Activities included. Not on lifecycleScope: stopSelf()
+            // above destroys the service, that scope dies with it, and the
+            // exit never came. The process then lived on with a transport it
+            // had already torn down, and no button could revive it.
+            Handler(Looper.getMainLooper()).postDelayed({ exitProcess(0) }, 600)
         }
     }
 

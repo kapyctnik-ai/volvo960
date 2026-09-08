@@ -194,7 +194,10 @@ class DashActivity : AppCompatActivity() {
     private fun autoConnect(force: Boolean = false) {
         val address = app.prefs.lastDeviceAddress ?: return
         val state = app.transport.connectionState.value
-        val busy = state is ConnectionState.Connected || state is ConnectionState.Connecting
+        // "Connecting" only counts when a loop is really running it; a state
+        // left behind by a loop that died is not a reason to wait.
+        val busy = state is ConnectionState.Connected ||
+            (state is ConnectionState.Connecting && app.transport.isAttempting)
         if (!force && busy) return
         // Every connection this app makes that is not already running starts
         // from a clean slate. There is no state worth preserving from a link
@@ -205,28 +208,29 @@ class DashActivity : AppCompatActivity() {
     }
 
     private fun onStatusTapped() {
-        val items = arrayOf(
-            getString(R.string.action_connect_now),
-            getString(R.string.action_self_test),
-            getString(R.string.action_choose_device),
-            getString(R.string.action_transport),
-            getString(R.string.action_disconnect),
-            getString(R.string.action_show_gears),
-            getString(R.string.action_open_console),
-        )
+        val state = app.transport.connectionState.value
+        // "Disconnect" is only offered while there is something to stop: a
+        // link, or a loop still trying to make one. Offering it next to "no
+        // connection" was a button that could not do anything.
+        val stoppable = state is ConnectionState.Connected ||
+            state is ConnectionState.Connecting || state is ConnectionState.Failed
+        val entries = ArrayList<Pair<String, () -> Unit>>()
+        fun entry(labelRes: Int, action: () -> Unit) { entries += getString(labelRes) to action }
+        entry(R.string.action_connect_now) { autoConnect(force = true) }
+        entry(R.string.action_self_test) { runSelfTest() }
+        entry(R.string.action_choose_device) { pickDevice() }
+        entry(R.string.action_transport) { chooseTransport() }
+        if (stoppable) {
+            entry(R.string.action_disconnect) {
+                ObdService.stop(this)
+                Toast.makeText(this, R.string.disconnected_toast, Toast.LENGTH_LONG).show()
+            }
+        }
+        entry(R.string.action_show_gears) { showLearntGears() }
+        entry(R.string.action_open_console) { startActivity(Intent(this, ConsoleActivity::class.java)) }
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_title)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> autoConnect(force = true)
-                    1 -> runSelfTest()
-                    2 -> pickDevice()
-                    3 -> chooseTransport()
-                    4 -> ObdService.stop(this)
-                    5 -> showLearntGears()
-                    else -> startActivity(Intent(this, ConsoleActivity::class.java))
-                }
-            }
+            .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
