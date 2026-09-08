@@ -71,6 +71,7 @@
     <string name="unit_km">км</string>
 
     <!-- Where the consumption figure comes from -->
+    <string name="fuel_cut_off">отсечка (педаль отпущена, %1$d %%)</string>
     <string name="fuel_source_ecu">расход от ЭБУ</string>
     <string name="fuel_source_maf">расход по ДМРВ</string>
     <string name="fuel_source_map">расход по MAP (оценка)</string>

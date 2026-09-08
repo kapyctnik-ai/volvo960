@@ -27,6 +27,15 @@ data class VehicleState(
     val averageAllL100: Double? = null,
     /** How the fuel rate was obtained, for the tile's subtitle. */
     val fuelSource: FuelSource? = null,
+    /**
+     * True while the consumption is being reported as zero because the car is
+     * coasting with the injectors shut. Shown on the status line: a zero the
+     * dashboard decided on is worth telling the driver about, since the only
+     * other explanation for it is that something is broken.
+     */
+    val fuelCutOff: Boolean = false,
+    /** Throttle reading with the pedal released, as calibrated this session. */
+    val closedThrottlePercent: Int? = null,
     val tripKm: Double = 0.0,
     val totalKm: Double = 0.0,
     /** Fuel burnt on this trip, litres. */

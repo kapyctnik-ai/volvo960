@@ -151,10 +151,34 @@ class VehicleDataPoller(
 
         /**
          * How far above the calibrated closed position still counts as shut, %.
-         * The sensor sits at 7 % released on this car, so the cut-off holds up
-         * to 9 % and the smallest real press cancels it.
+         *
+         * Zero, and deliberately so. The closed position is not a guess — it is
+         * the lowest reading this session, which is the pedal at rest — so
+         * anything above it is the pedal being pressed, and a pressed pedal
+         * burns fuel. A margin here is a licence to report zero while the
+         * engine is being fed, which is the one error worth ruling out: sensor
+         * noise is handled by [OVERRUN_SAMPLES] instead, which costs a sample
+         * of delay rather than a wrong number.
          */
-        const val THROTTLE_CLOSED_MARGIN = 2
+        const val THROTTLE_CLOSED_MARGIN = 0
+
+        /**
+         * The cut-off is only trusted once the throttle has been seen this low.
+         * Opening the app already under way learns a "closed" position of
+         * whatever the pedal happened to be at, and without this that stale
+         * figure would zero the consumption at real throttle openings until
+         * the driver next lifted off. High enough to cover a cold fast idle
+         * (the pedal rests at 7 % warm), low enough to sit under any cruise.
+         */
+        const val CLOSED_THROTTLE_CEILING = 14
+
+        /**
+         * Consecutive closed-throttle samples before the fuel is called cut.
+         * One stray low reading is noise; two in a row is a coast. Coming back
+         * needs no such patience — the first sample above the closed position
+         * counts fuel again, immediately.
+         */
+        const val OVERRUN_SAMPLES = 2
         /** Above this the ECU cuts fuel on a closed throttle... */
         const val RPM_FUEL_CUT = 1_300
         /** ...and below this it puts it back, so the engine keeps running. */
@@ -216,6 +240,8 @@ class VehicleDataPoller(
     /** Lowest throttle reading seen this session — the sensor's closed position. */
     private var closedThrottlePercent = 100
     private var overrunActive = false
+    /** How many samples in a row have looked like a coast. */
+    private var overrunStreak = 0
     private var responseHint = true
     private var hintProbes = 0
     /** Which consumption tier answered; set once, so the others stop being asked. */
@@ -295,6 +321,7 @@ class VehicleDataPoller(
                 hintProbes = 0
                 closedThrottlePercent = 100
                 overrunActive = false
+                overrunStreak = 0
                 delay(1_000)
                 continue
             }
@@ -435,6 +462,7 @@ class VehicleDataPoller(
                 gear = null,
                 fuelRateLph = null,
                 consumptionL100 = null,
+                fuelCutOff = false,
             )
         }
     }
@@ -511,6 +539,7 @@ class VehicleDataPoller(
             if (overrunActive) return 0.0 to rate.second
         } else {
             overrunActive = false
+            overrunStreak = 0
         }
         return rate
     }
@@ -564,25 +593,38 @@ class VehicleDataPoller(
      * throttle shut, which is exactly backwards — that is the one moment the
      * car uses none.
      *
-     * Three things have to hold at once, and all three are needed:
-     *  - the throttle is shut (idle position, calibrated from the lowest value
-     *    seen this session — the sensor reads 12-16 % closed on this car);
+     * Four things have to hold at once, and all four are needed:
+     *  - the pedal is released, meaning the throttle reads no higher than the
+     *    lowest value seen this session. Higher than that by even one per cent
+     *    is a press, and a press is fuel: the injectors only shut with the
+     *    throttle switch closed, so anything above idle position is counted
+     *    however gentle it looks;
+     *  - that lowest value is low enough to actually be the idle position, not
+     *    a leftover from an app opened mid-drive;
      *  - engine speed is above the cut-off's re-enable point, since below it
      *    the ECU turns the injectors back on to keep the engine alive;
      *  - the car is actually moving, otherwise this is just idling in neutral,
      *    where the injectors are very much working.
      */
     private fun onOverrun(): Boolean {
-        val throttle = _state.value.throttlePercent ?: return false
-        val rpm = _state.value.rpm ?: return false
-        val speed = _state.value.speedKmh ?: return false
-        if (speed < 5) return false
-        if (throttle > closedThrottlePercent + THROTTLE_CLOSED_MARGIN) return false
-        // Hysteresis: fuel comes back before the engine reaches idle, so the
-        // reading must not flicker between zero and a figure while the revs
-        // fall through the threshold.
-        val threshold = if (overrunActive) RPM_FUEL_RESUME else RPM_FUEL_CUT
-        return rpm >= threshold
+        val throttle = _state.value.throttlePercent
+        val rpm = _state.value.rpm
+        val speed = _state.value.speedKmh
+        val closed = closedThrottlePercent
+        val coasting = throttle != null && rpm != null && speed != null &&
+            speed >= 5 &&
+            closed <= CLOSED_THROTTLE_CEILING &&
+            throttle <= closed + THROTTLE_CLOSED_MARGIN &&
+            // Hysteresis: fuel comes back before the engine reaches idle, so
+            // the reading must not flicker between zero and a figure while the
+            // revs fall through the threshold.
+            rpm >= (if (overrunActive) RPM_FUEL_RESUME else RPM_FUEL_CUT)
+        if (!coasting) {
+            overrunStreak = 0
+            return false
+        }
+        overrunStreak++
+        return overrunStreak >= OVERRUN_SAMPLES
     }
 
     /**
@@ -614,7 +656,13 @@ class VehicleDataPoller(
 
         if (previous == 0L || elapsedMs <= 0 || elapsedMs > SAMPLE_STALE_MS) {
             _state.update {
-                it.copy(fuelRateLph = fuel?.first, consumptionL100 = instant, fuelSource = fuel?.second)
+                it.copy(
+                    fuelRateLph = fuel?.first,
+                    consumptionL100 = instant,
+                    fuelSource = fuel?.second,
+                    fuelCutOff = overrunActive,
+                    closedThrottlePercent = closedThrottlePercent.takeIf { p -> p in 1..99 },
+                )
             }
             return
         }
@@ -641,6 +689,8 @@ class VehicleDataPoller(
                 fuelRateLph = fuel?.first,
                 consumptionL100 = instant,
                 fuelSource = fuel?.second,
+                fuelCutOff = overrunActive,
+                closedThrottlePercent = closedThrottlePercent.takeIf { p -> p in 1..99 },
                 tripKm = tripKm,
                 totalKm = totalKm,
                 tripFuelL = tripFuel,

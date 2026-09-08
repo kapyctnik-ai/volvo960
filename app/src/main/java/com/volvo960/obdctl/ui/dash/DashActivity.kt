@@ -435,8 +435,16 @@ class DashActivity : AppCompatActivity() {
             FuelSource.SPEED_DENSITY -> getString(R.string.fuel_source_map)
             null -> null
         }
+        // A zero this app decided on, rather than measured, says so — with the
+        // calibrated idle position, because a wrong one is the only way this
+        // can fire while the pedal is down.
+        val cutOff = if (vehicle.fuelCutOff) {
+            getString(R.string.fuel_cut_off, vehicle.closedThrottlePercent ?: 0)
+        } else {
+            null
+        }
         val complaint = error?.takeIf { state !is ConnectionState.Connected || vehicle.coolantTempC == null }
-        binding.textStatus.text = listOfNotNull(base, source, complaint).joinToString(" · ")
+        binding.textStatus.text = listOfNotNull(base, source, cutOff, complaint).joinToString(" · ")
     }
 
     private fun format1(value: Double): String = String.format(Locale.US, "%.1f", value)
