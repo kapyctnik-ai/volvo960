@@ -11,6 +11,7 @@ import com.volvo960.obdctl.transport.Elm327Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Holds the app-wide singletons. The transport and the poller must outlive any
@@ -56,7 +57,10 @@ class VolvoApp : Application() {
      */
     private fun applyPowerMode() {
         if (!::transport.isInitialized || !::vehicleData.isInitialized) return
-        val lowPower = !(uiVisible && screenOn)
+        // A recording needs readings as dense as the dashboard gets, screen or
+        // no screen: a squeak is only placed against speed that was measured.
+        val recording = ::recorder.isInitialized && recorder.isRecording
+        val lowPower = !(uiVisible && screenOn) && !recording
         transport.uiVisible = uiVisible
         transport.setLowPower(lowPower)
         vehicleData.lowPower = lowPower
@@ -75,5 +79,6 @@ class VolvoApp : Application() {
         vehicleData = VehicleDataPoller(transport, appScope, prefs, logger, GearEstimator(prefs))
         vehicleData.start()
         recorder = DriveRecorder(this, appScope, vehicleData.state)
+        appScope.launch { recorder.status.collect { applyPowerMode() } }
     }
 }
