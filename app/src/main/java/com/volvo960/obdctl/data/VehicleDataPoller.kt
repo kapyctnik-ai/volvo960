@@ -13,6 +13,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * This car's OBD speed reads low. The first drive recording measured it:
+ * every wheel-locked tone sits on whole multiples of a rotation rate
+ * 3.03 % above what OBD speed and a 1.993 m 195/65 R15 give, and the
+ * owner already knew the speedometer under-reads. Displayed speed,
+ * distance, fuel per 100 km and recordings use the corrected figure;
+ * the gear estimator keeps the raw one it has learnt its scale on.
+ */
+const val OBD_SPEED_CORRECTION = 1.0303
 
 /**
  * Reads the live values the tiles show, one request at a time through the
@@ -237,6 +248,7 @@ class VehicleDataPoller(
     private var slowCursor = 0
     private var rpmMisses = 0
     private var speedMisses = 0
+    private var lastRawSpeed: Int? = null
     /** Lowest throttle reading seen this session — the sensor's closed position. */
     private var closedThrottlePercent = 100
     private var overrunActive = false
@@ -348,9 +360,11 @@ class VehicleDataPoller(
 
             val speedRead = read(PID_SPEED, 0x0D, 1)?.first
             speedMisses = if (speedRead == null) speedMisses + 1 else 0
-            val speed = speedRead ?: if (speedMisses <= 1) _state.value.speedKmh else null
+            val rawSpeed = speedRead ?: if (speedMisses <= 1) lastRawSpeed else null
+            lastRawSpeed = rawSpeed
             if (speedRead != null) readAnything = true
-            val gear = gears.update(rpm, speed)
+            val gear = gears.update(rpm, rawSpeed)
+            val speed = rawSpeed?.let { (it * OBD_SPEED_CORRECTION).roundToInt() }
             _state.update { it.copy(speedKmh = speed, gear = gear) }
 
             // Throttle is in the fast pass because the fuel calculation needs

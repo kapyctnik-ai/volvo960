@@ -278,6 +278,7 @@ class DriveRecorder(
               "start_nanotime": $startNanos,
               "wheel_circumference_m": $WHEEL_CIRCUMFERENCE_M,
               "tyre_assumed": "195/65 R15",
+              "speed_correction": ${com.volvo960.obdctl.data.OBD_SPEED_CORRECTION},
               "device": "${Build.MANUFACTURER} ${Build.MODEL}",
               "android": ${Build.VERSION.SDK_INT},
               "time_base": "telemetry.csv t_s is seconds on the audio timeline (frame / sample_rate); sync.csv maps frames to System.nanoTime"
