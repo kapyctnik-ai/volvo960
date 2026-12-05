@@ -4,6 +4,7 @@ import android.app.Application
 import com.volvo960.obdctl.data.GearEstimator
 import com.volvo960.obdctl.data.VehicleDataPoller
 import com.volvo960.obdctl.prefs.AppPrefs
+import com.volvo960.obdctl.record.DriveRecorder
 import com.volvo960.obdctl.service.NotificationHelper
 import com.volvo960.obdctl.transport.CommandLogger
 import com.volvo960.obdctl.transport.Elm327Transport
@@ -29,6 +30,9 @@ class VolvoApp : Application() {
     lateinit var notificationHelper: NotificationHelper
         private set
     lateinit var vehicleData: VehicleDataPoller
+        private set
+    /** Sound plus readings on one timeline; see [DriveRecorder]. */
+    lateinit var recorder: DriveRecorder
         private set
 
     @Volatile private var uiVisible = false
@@ -70,5 +74,6 @@ class VolvoApp : Application() {
         transport.onLinkWorked = { prefs.lastWorkingLink = it }
         vehicleData = VehicleDataPoller(transport, appScope, prefs, logger, GearEstimator(prefs))
         vehicleData.start()
+        recorder = DriveRecorder(this, appScope, vehicleData.state)
     }
 }

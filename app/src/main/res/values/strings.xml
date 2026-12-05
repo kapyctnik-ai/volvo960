@@ -119,4 +119,20 @@
     <string name="notif_shutdown_body">Адаптер не отвечает: %1$s. Приложение выключено, чтобы не сажать батарею.</string>
 
     <string name="unit_ms">мс</string>
+
+    <!-- Recording -->
+    <string name="rec_title_idle">ЗАПИСЬ ЗВУКА С ДАННЫМИ</string>
+    <string name="rec_title_running">● ИДЁТ ЗАПИСЬ %1$s · меток: %2$d</string>
+    <string name="rec_title_saved">СОХРАНЕНО: %1$s (%2$s)</string>
+    <string name="rec_title_failed">ЗАПИСЬ НЕ ВЫШЛА: %1$s</string>
+    <string name="rec_start">● Запись</string>
+    <string name="rec_stop">■ Стоп</string>
+    <string name="rec_mark">Метка</string>
+    <string name="rec_share">Отправить</string>
+    <string name="rec_marked">Метка %1$d</string>
+    <string name="rec_nothing">Записей пока нет</string>
+    <string name="rec_need_mic">Без доступа к микрофону записывать нечего</string>
+    <string name="rec_share_title">Запись звука и данных</string>
+    <string name="notif_title_recording">Запись звука</string>
+    <string name="notif_text_recording">Микрофон и данные пишутся на одну шкалу времени</string>
 </resources>

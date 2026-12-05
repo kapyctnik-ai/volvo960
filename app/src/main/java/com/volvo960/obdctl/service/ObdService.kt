@@ -6,10 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
@@ -20,6 +22,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.system.exitProcess
 
@@ -39,6 +42,8 @@ class ObdService : LifecycleService() {
     companion object {
         const val ACTION_START = "com.volvo960.obdctl.action.START"
         const val ACTION_STOP = "com.volvo960.obdctl.action.STOP"
+        const val ACTION_RECORD_START = "com.volvo960.obdctl.action.RECORD_START"
+        const val ACTION_RECORD_STOP = "com.volvo960.obdctl.action.RECORD_STOP"
         const val EXTRA_ADDRESS = "device_address"
         const val EXTRA_FORCE = "force"
 
@@ -63,11 +68,30 @@ class ObdService : LifecycleService() {
         fun stop(context: Context) {
             context.startService(Intent(context, ObdService::class.java).apply { action = ACTION_STOP })
         }
+
+        /**
+         * Recording runs under this service, so that it survives the screen
+         * going off; the microphone has to be declared as a foreground-service
+         * type for that. Must be called with the dashboard in front.
+         */
+        fun startRecording(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ObdService::class.java).apply { action = ACTION_RECORD_START },
+            )
+        }
+
+        fun stopRecording(context: Context) {
+            context.startService(Intent(context, ObdService::class.java).apply { action = ACTION_RECORD_STOP })
+        }
     }
 
     private val app: VolvoApp get() = application as VolvoApp
     private var wakeLock: PowerManager.WakeLock? = null
     private var started = false
+    private var recording = false
+    private var lastTitle = ""
+    private var lastText = ""
 
     /**
      * A dark screen means nobody is reading the dashboard, whether or not the
@@ -103,6 +127,20 @@ class ObdService : LifecycleService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 shutdown(kill = false, reason = null)
+                return START_NOT_STICKY
+            }
+            ACTION_RECORD_START -> {
+                recording = true
+                goForeground(getString(R.string.notif_title_recording), getString(R.string.notif_text_recording))
+                if (!app.recorder.start()) {
+                    recording = false
+                    refreshForeground()
+                    if (!started) stopSelfIfIdle()
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_RECORD_STOP -> {
+                finishRecording()
                 return START_NOT_STICKY
             }
             else -> {
@@ -218,10 +256,43 @@ class ObdService : LifecycleService() {
     }
 
     private fun goForeground(title: String, text: String) {
-        startForeground(
+        lastTitle = title
+        lastText = text
+        // The microphone type is only claimed while a recording runs: holding
+        // it otherwise shows the mic indicator for nothing.
+        var type = 0
+        if (started) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (recording) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (type == 0) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        val shown = if (recording && !title.startsWith("● ")) "● $title" else title
+        ServiceCompat.startForeground(
+            this,
             NotificationHelper.FOREGROUND_NOTIFICATION_ID,
-            app.notificationHelper.buildForegroundNotification(title, text),
+            app.notificationHelper.buildForegroundNotification(shown, text),
+            type,
         )
+    }
+
+    private fun refreshForeground() {
+        if (lastTitle.isNotEmpty()) goForeground(lastTitle.removePrefix("● "), lastText)
+    }
+
+    /** Stops the recorder (files closed and zipped off the main thread) and drops the mic type. */
+    private fun finishRecording() {
+        if (!recording && !app.recorder.isRecording) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            app.recorder.stop()
+            launch(Dispatchers.Main) {
+                recording = false
+                if (started) refreshForeground() else stopSelfIfIdle()
+            }
+        }
+    }
+
+    private fun stopSelfIfIdle() {
+        if (started || recording) return
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /**
@@ -248,6 +319,26 @@ class ObdService : LifecycleService() {
      * and that is what was flattening the phone overnight.
      */
     private fun shutdown(kill: Boolean, reason: String?) {
+        // A recording must never be lost to a dropped adapter: if the link
+        // gives up, the sound keeps going and only the readings stop.
+        if (kill && app.recorder.isRecording) {
+            app.notificationHelper.postShutdownAlert(reason ?: getString(R.string.status_disconnected))
+            app.transport.onGaveUp = null
+            app.transport.disconnect()
+            started = false
+            releaseWakeLock()
+            refreshForeground()
+            return
+        }
+        if (app.recorder.isRecording) {
+            // A manual stop of the link leaves the recording running.
+            app.transport.onGaveUp = null
+            app.transport.disconnect()
+            started = false
+            releaseWakeLock()
+            refreshForeground()
+            return
+        }
         if (reason != null && kill) app.notificationHelper.postShutdownAlert(reason)
         app.transport.onGaveUp = null
         app.transport.disconnect()
@@ -270,6 +361,7 @@ class ObdService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (app.recorder.isRecording) app.recorder.stop()
         try { unregisterReceiver(screenReceiver) } catch (_: IllegalArgumentException) { }
         releaseWakeLock()
         wakeLock = null

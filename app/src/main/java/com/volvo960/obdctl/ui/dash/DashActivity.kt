@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -27,10 +28,13 @@ import com.volvo960.obdctl.data.TANK_CAPACITY_L
 import com.volvo960.obdctl.data.VehicleState
 import com.volvo960.obdctl.databinding.ActivityDashBinding
 import com.volvo960.obdctl.prefs.AppPrefs
+import com.volvo960.obdctl.record.DriveRecorder
 import com.volvo960.obdctl.service.ObdService
 import com.volvo960.obdctl.transport.ConnectionState
 import com.volvo960.obdctl.ui.console.ConsoleActivity
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -63,6 +67,12 @@ class DashActivity : AppCompatActivity() {
             // First launch: the connect attempt that ran before the prompt had
             // no permission to work with. Now it does.
             if (granted.values.any { it }) autoConnect()
+        }
+
+    private val micPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) ObdService.startRecording(this)
+            else Toast.makeText(this, R.string.rec_need_mic, Toast.LENGTH_LONG).show()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +109,13 @@ class DashActivity : AppCompatActivity() {
         binding.buttonPlus20.setOnClickListener { app.vehicleData.addTankLiters(20.0) }
         binding.buttonMinus5.setOnClickListener { app.vehicleData.addTankLiters(-5.0) }
         binding.buttonSetTank.setOnClickListener { askTankLiters() }
+
+        binding.buttonRecord.setOnClickListener { toggleRecording() }
+        binding.buttonMark.setOnClickListener {
+            val n = app.recorder.mark()
+            if (n > 0) Toast.makeText(this, getString(R.string.rec_marked, n), Toast.LENGTH_SHORT).show()
+        }
+        binding.buttonShareRecording.setOnClickListener { shareRecording() }
 
         observe()
     }
@@ -354,9 +371,68 @@ class DashActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun toggleRecording() {
+        if (app.recorder.isRecording) {
+            ObdService.stopRecording(this)
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) ObdService.startRecording(this) else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun shareRecording() {
+        val zip = app.recorder.lastZip()
+        if (zip == null) {
+            Toast.makeText(this, R.string.rec_nothing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", zip)
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.rec_share_title))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(share, getString(R.string.rec_share_title)))
+    }
+
+    private fun renderRecorder(status: DriveRecorder.Status) {
+        val recording = status is DriveRecorder.Status.Recording
+        binding.buttonRecord.setText(if (recording) R.string.rec_stop else R.string.rec_start)
+        binding.buttonMark.isEnabled = recording
+        binding.textRecord.text = when (status) {
+            is DriveRecorder.Status.Recording -> {
+                val secs = (android.os.SystemClock.elapsedRealtime() - status.startedElapsedMs) / 1000
+                getString(R.string.rec_title_running, String.format(Locale.US, "%d:%02d", secs / 60, secs % 60), status.markers)
+            }
+            is DriveRecorder.Status.Saved -> getString(
+                R.string.rec_title_saved,
+                status.zip.nameWithoutExtension,
+                String.format(Locale.US, "%.1f МБ", status.zip.length() / 1_048_576.0),
+            )
+            is DriveRecorder.Status.Failed -> getString(R.string.rec_title_failed, status.reason)
+            DriveRecorder.Status.Idle -> getString(R.string.rec_title_idle)
+        }
+        binding.textRecord.setTextColor(
+            if (recording) Color.parseColor("#E5482F") else ContextCompat.getColor(this, R.color.text_secondary)
+        )
+    }
+
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    app.recorder.status.collect { renderRecorder(it) }
+                }
+                launch {
+                    // The running clock on the recording line.
+                    while (isActive) {
+                        delay(1_000)
+                        val s = app.recorder.status.value
+                        if (s is DriveRecorder.Status.Recording) renderRecorder(s)
+                    }
+                }
                 launch {
                     app.vehicleData.state.collect { render(it) }
                 }
