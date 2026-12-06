@@ -77,6 +77,37 @@
                 android:columnCount="2"
                 android:useDefaultMargins="false" />
 
+            <!-- Service reminders by distance. Tap for the list, the odometer
+                 and adding one. -->
+            <LinearLayout
+                android:id="@+id/panelMaintenance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/tile_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/textMaintenanceTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mt_title"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textMaintenance"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
             <!-- Sound recording, on the same timeline as the readings: start it
                  when a noise turns up, mark the moments it is heard, send the
                  result. -->

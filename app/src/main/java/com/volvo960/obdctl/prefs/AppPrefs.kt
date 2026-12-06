@@ -2,11 +2,22 @@ package com.volvo960.obdctl.prefs
 
 import android.content.Context
 import com.volvo960.obdctl.data.GearEstimator
+import com.volvo960.obdctl.data.Maintenance
 import com.volvo960.obdctl.data.VehicleDataPoller
 
 /** Small persisted settings: the chosen dongle and the running counters. */
-class AppPrefs(context: Context) : VehicleDataPoller.TripStore, GearEstimator.Store {
+class AppPrefs(context: Context) : VehicleDataPoller.TripStore, GearEstimator.Store, Maintenance.Store {
     private val prefs = context.applicationContext.getSharedPreferences("volvo960_prefs", Context.MODE_PRIVATE)
+
+    override var odometerOffsetKm: Double?
+        get() = if (prefs.contains(KEY_ODO_OFFSET)) double(KEY_ODO_OFFSET) else null
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_ODO_OFFSET).apply() else putDouble(KEY_ODO_OFFSET, value)
+        }
+
+    override var remindersJson: String
+        get() = prefs.getString(KEY_REMINDERS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_REMINDERS, value).apply()
 
     /** Floating speed window over other apps while the dashboard is in the background. */
     var overlayEnabled: Boolean
@@ -98,6 +109,8 @@ class AppPrefs(context: Context) : VehicleDataPoller.TripStore, GearEstimator.St
         const val TRANSPORT_SPP = "spp"
         const val TRANSPORT_BLE = "ble"
 
+        private const val KEY_ODO_OFFSET = "odometer_offset_km"
+        private const val KEY_REMINDERS = "maintenance_reminders"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_OVERLAY_ASKED = "overlay_asked"
         private const val KEY_OVERLAY_X = "overlay_x"

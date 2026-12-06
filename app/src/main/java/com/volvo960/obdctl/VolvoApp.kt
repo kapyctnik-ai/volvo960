@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import com.volvo960.obdctl.data.GearEstimator
+import com.volvo960.obdctl.data.Maintenance
 import com.volvo960.obdctl.data.VehicleDataPoller
 import com.volvo960.obdctl.prefs.AppPrefs
 import com.volvo960.obdctl.record.DriveRecorder
@@ -15,6 +16,8 @@ import com.volvo960.obdctl.ui.overlay.SpeedOverlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -38,6 +41,10 @@ class VolvoApp : Application() {
         private set
     /** Sound plus readings on one timeline; see [DriveRecorder]. */
     lateinit var recorder: DriveRecorder
+        private set
+
+    /** Service reminders by distance; see [Maintenance]. */
+    lateinit var maintenance: Maintenance
         private set
 
     /** Speed over other apps while the dashboard is in the background; see [SpeedOverlay]. */
@@ -106,6 +113,15 @@ class VolvoApp : Application() {
         vehicleData.start()
         recorder = DriveRecorder(this, appScope, vehicleData.state)
         appScope.launch { recorder.status.collect { applyPowerMode() } }
+        maintenance = Maintenance(prefs) { vehicleData.state.value.totalKm }
+        appScope.launch {
+            // Whole kilometres are plenty for "change the oil".
+            vehicleData.state.map { it.totalKm.toInt() }.distinctUntilChanged().collect {
+                maintenance.takeNewlyDue().forEach { r ->
+                    notificationHelper.postReminderDue(r.id, r.title, r.dueKm.toInt())
+                }
+            }
+        }
         overlay = SpeedOverlay(this, prefs, vehicleData.state, appScope)
         appScope.launch {
             transport.connectionState.collect {

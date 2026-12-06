@@ -23,6 +23,8 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_ALERTS = "alerts"
         const val FOREGROUND_NOTIFICATION_ID = 1
         private const val SHUTDOWN_NOTIFICATION_ID = 2
+        /** Reminder alerts take ids from here up, one per reminder. */
+        private const val REMINDER_NOTIFICATION_BASE = 1000
     }
 
     init {
@@ -85,6 +87,33 @@ class NotificationHelper(private val context: Context) {
             NotificationManagerCompat.from(context).notify(SHUTDOWN_NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted; nothing else to do.
+        }
+    }
+
+    /** A service reminder fell due; tapping opens the dashboard with the list. */
+    fun postReminderDue(id: Long, title: String, dueKm: Int) {
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            2,
+            Intent(context, DashActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(DashActivity.EXTRA_OPEN_MAINTENANCE, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.mt_notif_title, title))
+            .setContentText(context.getString(R.string.mt_notif_body, dueKm))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(REMINDER_NOTIFICATION_BASE + (id % 100_000).toInt(), notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted; the dashboard plaque still shows it.
         }
     }
 }

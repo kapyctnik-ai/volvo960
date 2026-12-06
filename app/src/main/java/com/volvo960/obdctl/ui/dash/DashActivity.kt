@@ -33,6 +33,8 @@ import com.volvo960.obdctl.service.ObdService
 import com.volvo960.obdctl.transport.ConnectionState
 import com.volvo960.obdctl.ui.console.ConsoleActivity
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -50,6 +52,12 @@ class DashActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDashBinding
     private val app: VolvoApp get() = application as VolvoApp
+    private val maintenanceUi by lazy { MaintenanceUi(this, app.maintenance) }
+
+    companion object {
+        /** Set by the reminder notification: open the ТО list on arrival. */
+        const val EXTRA_OPEN_MAINTENANCE = "open_maintenance"
+    }
 
     private lateinit var tileCoolant: TileView
     private lateinit var tileRpm: TileView
@@ -125,6 +133,7 @@ class DashActivity : AppCompatActivity() {
         binding.buttonMinus5.setOnClickListener { app.vehicleData.addTankLiters(-5.0) }
         binding.buttonSetTank.setOnClickListener { askTankLiters() }
 
+        binding.panelMaintenance.setOnClickListener { maintenanceUi.open() }
         binding.buttonRecord.setOnClickListener { toggleRecording() }
         binding.buttonMark.setOnClickListener {
             val n = app.recorder.mark()
@@ -133,6 +142,21 @@ class DashActivity : AppCompatActivity() {
         binding.buttonShareRecording.setOnClickListener { shareRecording() }
 
         observe()
+        if (intent?.getBooleanExtra(EXTRA_OPEN_MAINTENANCE, false) == true) maintenanceUi.open()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_MAINTENANCE, false)) maintenanceUi.open()
+    }
+
+    private fun renderMaintenance() {
+        binding.textMaintenanceTitle.text = maintenanceUi.title()
+        binding.textMaintenance.text = maintenanceUi.summary()
+        binding.textMaintenance.setTextColor(
+            if (maintenanceUi.isOverdue()) Color.rgb(0xFF, 0x8A, 0x3D)
+            else ContextCompat.getColor(this, R.color.text_primary),
+        )
     }
 
     override fun onStart() {
@@ -474,6 +498,13 @@ class DashActivity : AppCompatActivity() {
                 }
                 launch {
                     app.vehicleData.state.collect { render(it) }
+                }
+                launch {
+                    // Odometer moves by whole km; the list changes on edits.
+                    combine(
+                        app.vehicleData.state.map { it.totalKm.toInt() }.distinctUntilChanged(),
+                        app.maintenance.version,
+                    ) { _, _ -> }.collect { renderMaintenance() }
                 }
                 launch {
                     combine(

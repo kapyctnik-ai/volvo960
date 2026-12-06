@@ -121,6 +121,28 @@
     <string name="unit_ms">мс</string>
 
     <!-- Recording -->
+    <string name="mt_title">ТО</string>
+    <string name="mt_title_odo">ТО · пробег %1$s км</string>
+    <string name="mt_empty_no_odo">Нажми, чтобы ввести пробег с приборки и поставить напоминания</string>
+    <string name="mt_empty">Напоминаний нет. Нажми, чтобы добавить</string>
+    <string name="mt_left">%1$s: через %2$s км</string>
+    <string name="mt_overdue">%1$s: пора, просрочено на %2$s км</string>
+    <string name="mt_line_due">на %1$s км</string>
+    <string name="mt_line_every">каждые %1$s км</string>
+    <string name="mt_add">Добавить</string>
+    <string name="mt_odo">Пробег</string>
+    <string name="mt_close">Закрыть</string>
+    <string name="mt_odo_title">Пробег сейчас (с приборки), км</string>
+    <string name="mt_add_title">Новое напоминание</string>
+    <string name="mt_hint_title">Что сделать (например, масло)</string>
+    <string name="mt_hint_at">На пробеге, км (можно пусто)</string>
+    <string name="mt_hint_in">Через, км (можно пусто)</string>
+    <string name="mt_hint_every">Повторять каждые, км (можно пусто)</string>
+    <string name="mt_need_km">Укажи пробег, «через» или интервал</string>
+    <string name="mt_done">Сделано</string>
+    <string name="mt_delete">Удалить</string>
+    <string name="mt_notif_title">Пора: %1$s</string>
+    <string name="mt_notif_body">Наступил пробег %1$d км</string>
     <string name="overlay_title">Скорость поверх карт</string>
     <string name="overlay_explain">Когда переключаешься на карты или другое приложение, в углу будет маленькое окошко: скорость, обороты, передача и температура. Тап по нему возвращает в приборку, окно можно перетаскивать. Для этого Android просит разрешение «Поверх других приложений»: включи его для 960-Dash на следующем экране. Включить или выключить окно потом: долгое нажатие на спидометр.</string>
     <string name="overlay_allow">Разрешить</string>
