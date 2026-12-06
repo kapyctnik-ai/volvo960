@@ -8,6 +8,24 @@ import com.volvo960.obdctl.data.VehicleDataPoller
 class AppPrefs(context: Context) : VehicleDataPoller.TripStore, GearEstimator.Store {
     private val prefs = context.applicationContext.getSharedPreferences("volvo960_prefs", Context.MODE_PRIVATE)
 
+    /** Floating speed window over other apps while the dashboard is in the background. */
+    var overlayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
+
+    /** The overlay permission was explained once; don't nag on every start. */
+    var overlayAsked: Boolean
+        get() = prefs.getBoolean(KEY_OVERLAY_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ASKED, value).apply()
+
+    /** Where the driver last dragged the overlay; -1 means not yet. */
+    var overlayX: Int
+        get() = prefs.getInt(KEY_OVERLAY_X, -1)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
+    var overlayY: Int
+        get() = prefs.getInt(KEY_OVERLAY_Y, -1)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
+
     var lastDeviceAddress: String?
         get() = prefs.getString(KEY_DEVICE_ADDRESS, null)
         set(value) = prefs.edit().putString(KEY_DEVICE_ADDRESS, value).apply()
@@ -80,6 +98,10 @@ class AppPrefs(context: Context) : VehicleDataPoller.TripStore, GearEstimator.St
         const val TRANSPORT_SPP = "spp"
         const val TRANSPORT_BLE = "ble"
 
+        private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+        private const val KEY_OVERLAY_ASKED = "overlay_asked"
+        private const val KEY_OVERLAY_X = "overlay_x"
+        private const val KEY_OVERLAY_Y = "overlay_y"
         private const val KEY_DEVICE_ADDRESS = "last_device_address"
         private const val KEY_TRANSPORT = "transport_preference"
         private const val KEY_PROTOCOL = "obd_protocol"

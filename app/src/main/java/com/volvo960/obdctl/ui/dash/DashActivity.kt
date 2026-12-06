@@ -95,6 +95,21 @@ class DashActivity : AppCompatActivity() {
             true
         }
         binding.dialClock.mode = DialView.Mode.CLOCK
+        binding.dialSpeedo.setOnLongClickListener {
+            val prefs = app.prefs
+            prefs.overlayEnabled = !prefs.overlayEnabled
+            if (prefs.overlayEnabled && !app.overlay.canShow()) {
+                prefs.overlayAsked = false
+                offerOverlay()
+            } else {
+                Toast.makeText(
+                    this,
+                    if (prefs.overlayEnabled) R.string.overlay_on else R.string.overlay_off,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            true
+        }
 
         buildTiles()
         requestRuntimePermissions()
@@ -123,6 +138,7 @@ class DashActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         app.setUiVisible(true)
+        offerOverlay()
         // Opening the app is the whole instruction: connect to the dongle it
         // used last. Nothing here should need a tap.
         autoConnect()
@@ -132,6 +148,29 @@ class DashActivity : AppCompatActivity() {
         super.onStop()
         // Backgrounded: the link stays up, but at a fraction of the cost.
         app.setUiVisible(false)
+    }
+
+    /**
+     * The floating speed window needs a permission only the settings screen can
+     * grant. Explain it once; after that the driver can find it in settings.
+     */
+    private fun offerOverlay() {
+        val prefs = app.prefs
+        if (!prefs.overlayEnabled || app.overlay.canShow() || prefs.overlayAsked) return
+        prefs.overlayAsked = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.overlay_title)
+            .setMessage(R.string.overlay_explain)
+            .setPositiveButton(R.string.overlay_allow) { _, _ ->
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName"),
+                    ),
+                )
+            }
+            .setNegativeButton(R.string.overlay_no) { _, _ -> prefs.overlayEnabled = false }
+            .show()
     }
 
     private fun buildTiles() {

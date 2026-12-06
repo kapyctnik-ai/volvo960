@@ -1,13 +1,17 @@
 package com.volvo960.obdctl
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
 import com.volvo960.obdctl.data.GearEstimator
 import com.volvo960.obdctl.data.VehicleDataPoller
 import com.volvo960.obdctl.prefs.AppPrefs
 import com.volvo960.obdctl.record.DriveRecorder
 import com.volvo960.obdctl.service.NotificationHelper
 import com.volvo960.obdctl.transport.CommandLogger
+import com.volvo960.obdctl.transport.ConnectionState
 import com.volvo960.obdctl.transport.Elm327Transport
+import com.volvo960.obdctl.ui.overlay.SpeedOverlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,19 +40,38 @@ class VolvoApp : Application() {
     lateinit var recorder: DriveRecorder
         private set
 
+    /** Speed over other apps while the dashboard is in the background; see [SpeedOverlay]. */
+    lateinit var overlay: SpeedOverlay
+        private set
+
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var linkUp = false
+
     @Volatile private var uiVisible = false
     @Volatile private var screenOn = true
 
     /** The dashboard came to the front, or went away. */
     fun setUiVisible(visible: Boolean) {
         uiVisible = visible
-        applyPowerMode()
+        refreshOverlay()
     }
 
     /** The screen turned on, or off. */
     fun setScreenOn(on: Boolean) {
         screenOn = on
         applyPowerMode()
+    }
+
+    /**
+     * Shows the floating speed window exactly when the dashboard is hidden and
+     * the car is (or is about to be) talking; re-run after anything that
+     * changes that, including the overlay permission being granted.
+     */
+    fun refreshOverlay() {
+        main.post {
+            if (::overlay.isInitialized) overlay.setShown(prefs.overlayEnabled && !uiVisible && linkUp)
+            applyPowerMode()
+        }
     }
 
     /**
@@ -60,7 +83,10 @@ class VolvoApp : Application() {
         // A recording needs readings as dense as the dashboard gets, screen or
         // no screen: a squeak is only placed against speed that was measured.
         val recording = ::recorder.isInitialized && recorder.isRecording
-        val lowPower = !(uiVisible && screenOn) && !recording
+        // The overlay is a dashboard too: while it is on a lit screen it gets
+        // the same fresh numbers.
+        val overlayShown = ::overlay.isInitialized && overlay.isShown
+        val lowPower = !((uiVisible || overlayShown) && screenOn) && !recording
         transport.uiVisible = uiVisible
         transport.setLowPower(lowPower)
         vehicleData.lowPower = lowPower
@@ -80,5 +106,13 @@ class VolvoApp : Application() {
         vehicleData.start()
         recorder = DriveRecorder(this, appScope, vehicleData.state)
         appScope.launch { recorder.status.collect { applyPowerMode() } }
+        overlay = SpeedOverlay(this, prefs, vehicleData.state, appScope)
+        appScope.launch {
+            transport.connectionState.collect {
+                linkUp = it is ConnectionState.Connected || it is ConnectionState.Connecting ||
+                    it is ConnectionState.Failed
+                refreshOverlay()
+            }
+        }
     }
 }

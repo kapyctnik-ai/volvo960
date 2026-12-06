@@ -11,8 +11,8 @@ android {
         applicationId = "com.volvo960.obdctl"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
-        versionName = "0.46.0"
+        versionCode = 47
+        versionName = "0.47.0"
     }
 
     signingConfigs {

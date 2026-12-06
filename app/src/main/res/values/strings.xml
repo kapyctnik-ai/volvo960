@@ -121,6 +121,12 @@
     <string name="unit_ms">мс</string>
 
     <!-- Recording -->
+    <string name="overlay_title">Скорость поверх карт</string>
+    <string name="overlay_explain">Когда переключаешься на карты или другое приложение, в углу будет маленькое окошко: скорость, обороты, передача и температура. Тап по нему возвращает в приборку, окно можно перетаскивать. Для этого Android просит разрешение «Поверх других приложений»: включи его для 960-Dash на следующем экране. Включить или выключить окно потом: долгое нажатие на спидометр.</string>
+    <string name="overlay_allow">Разрешить</string>
+    <string name="overlay_on">Окно со скоростью поверх приложений: вкл</string>
+    <string name="overlay_off">Окно со скоростью поверх приложений: выкл</string>
+    <string name="overlay_no">Не надо</string>
     <string name="rec_title_idle">ЗАПИСЬ ЗВУКА С ДАННЫМИ</string>
     <string name="rec_title_running">● ИДЁТ ЗАПИСЬ %1$s · меток: %2$d</string>
     <string name="rec_title_saved">СОХРАНЕНО: %1$s (%2$s)</string>
