@@ -93,8 +93,9 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
     /** New reminder, or edit [old] when given. */
     private fun askAdd(old: Maintenance.Reminder? = null) {
         val title = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            // No MULTI_LINE flag: Enter goes to the next field; long text still wraps.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
             minLines = 1
             maxLines = 4
             setHorizontallyScrolling(false)
@@ -104,7 +105,7 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
         val at = number(R.string.mt_hint_km, old?.dueKm?.roundToLong()?.toString().orEmpty())
         val inKm = number(R.string.mt_hint_km)
         val every = number(R.string.mt_hint_km, old?.everyKm?.toString().orEmpty())
-        AlertDialog.Builder(context)
+        val dialog = AlertDialog.Builder(context)
             .setTitle(if (old == null) R.string.mt_add_title else R.string.mt_edit_title)
             .setView(
                 ScrollView(context).apply {
@@ -124,20 +125,25 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
                     )
                 },
             )
-            .setPositiveButton(if (old == null) R.string.mt_add else R.string.mt_save) { _, _ ->
-                val name = title.text.toString().ifBlank { "ТО" }
-                val atKm = at.text.toString().toDoubleOrNull()
-                val everyKm = every.text.toString().toIntOrNull()?.takeIf { it > 0 }
-                val inValue = inKm.text.toString().toIntOrNull()?.takeIf { it > 0 }
-                if (old != null) {
-                    m.update(old.id, name, atKm, inValue, everyKm)
-                } else if (!m.add(name, atKm, inValue, everyKm)) {
-                    Toast.makeText(context, R.string.mt_need_km, Toast.LENGTH_LONG).show()
-                }
-                open()
-            }
+            // Listener set after show(): a form with nothing to schedule stays open, text kept.
+            .setPositiveButton(if (old == null) R.string.mt_add else R.string.mt_save, null)
             .setNegativeButton(R.string.action_cancel) { _, _ -> open() }
             .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = title.text.toString().ifBlank { "ТО" }
+            val atKm = at.text.toString().toDoubleOrNull()
+            val everyKm = every.text.toString().toIntOrNull()?.takeIf { it > 0 }
+            val inValue = inKm.text.toString().toIntOrNull()?.takeIf { it > 0 }
+            if (old != null) {
+                m.update(old.id, name, atKm, inValue, everyKm)
+            } else if (!m.add(name, atKm, inValue, everyKm)) {
+                at.error = context.getString(R.string.mt_need_km)
+                at.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            open()
+        }
     }
 
     private fun askItem(r: Maintenance.Reminder) {
