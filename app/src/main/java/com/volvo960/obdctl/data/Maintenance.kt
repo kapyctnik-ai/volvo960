@@ -59,6 +59,21 @@ class Maintenance(private val store: Store, private val countedKm: () -> Double)
         return true
     }
 
+    /**
+     * Edits a reminder: due point as in [add]; with no new due point it keeps
+     * the old one. The alert re-arms when the due point moves.
+     */
+    fun update(id: Long, title: String, atKm: Double?, inKm: Int?, everyKm: Int?) {
+        val now = odometerKm()
+        save(
+            _reminders.value.map {
+                if (it.id != id) return@map it
+                val due = atKm ?: inKm?.let { k -> now?.plus(k) } ?: it.dueKm
+                it.copy(title = title.trim(), dueKm = due, everyKm = everyKm, alerted = it.alerted && due == it.dueKm)
+            },
+        )
+    }
+
     /** Done: a repeating one moves on by its interval from here, a one-off goes. */
     fun done(id: Long) {
         val now = odometerKm() ?: return

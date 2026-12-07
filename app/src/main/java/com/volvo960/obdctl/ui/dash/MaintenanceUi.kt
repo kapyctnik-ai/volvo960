@@ -4,6 +4,8 @@ import android.content.Context
 import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.volvo960.obdctl.R
@@ -68,6 +70,14 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
         setText(value)
     }
 
+    /** A caption above a field: hints vanish once typed and get cut off on a phone. */
+    private fun label(text: Int) = TextView(context).apply {
+        setText(text)
+        textSize = 13f
+        alpha = 0.7f
+        setPadding(0, (12 * context.resources.displayMetrics.density).toInt(), 0, 0)
+    }
+
     private fun askOdometer(then: () -> Unit) {
         val input = number(R.string.mt_odo_title, m.odometerKm()?.roundToLong()?.toString().orEmpty())
         AlertDialog.Builder(context)
@@ -80,23 +90,48 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
             .show()
     }
 
-    private fun askAdd() {
+    /** New reminder, or edit [old] when given. */
+    private fun askAdd(old: Maintenance.Reminder? = null) {
         val title = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 1
+            maxLines = 4
+            setHorizontallyScrolling(false)
             setHint(R.string.mt_hint_title)
+            setText(old?.title.orEmpty())
         }
-        val at = number(R.string.mt_hint_at)
-        val inKm = number(R.string.mt_hint_in)
-        val every = number(R.string.mt_hint_every)
+        val at = number(R.string.mt_hint_km, old?.dueKm?.roundToLong()?.toString().orEmpty())
+        val inKm = number(R.string.mt_hint_km)
+        val every = number(R.string.mt_hint_km, old?.everyKm?.toString().orEmpty())
         AlertDialog.Builder(context)
-            .setTitle(R.string.mt_add_title)
-            .setView(wrap(title, at, inKm, every))
-            .setPositiveButton(R.string.mt_add) { _, _ ->
+            .setTitle(if (old == null) R.string.mt_add_title else R.string.mt_edit_title)
+            .setView(
+                ScrollView(context).apply {
+                    addView(
+                        wrap(
+                            label(R.string.mt_label_title), title,
+                            label(R.string.mt_label_at), at,
+                            label(R.string.mt_label_in), inKm,
+                            label(R.string.mt_label_every), every,
+                            TextView(context).apply {
+                                setText(R.string.mt_form_note)
+                                textSize = 12f
+                                alpha = 0.6f
+                                setPadding(0, (8 * context.resources.displayMetrics.density).toInt(), 0, 0)
+                            },
+                        ),
+                    )
+                },
+            )
+            .setPositiveButton(if (old == null) R.string.mt_add else R.string.mt_save) { _, _ ->
                 val name = title.text.toString().ifBlank { "ТО" }
                 val atKm = at.text.toString().toDoubleOrNull()
                 val everyKm = every.text.toString().toIntOrNull()?.takeIf { it > 0 }
                 val inValue = inKm.text.toString().toIntOrNull()?.takeIf { it > 0 }
-                if (!m.add(name, atKm, inValue, everyKm)) {
+                if (old != null) {
+                    m.update(old.id, name, atKm, inValue, everyKm)
+                } else if (!m.add(name, atKm, inValue, everyKm)) {
                     Toast.makeText(context, R.string.mt_need_km, Toast.LENGTH_LONG).show()
                 }
                 open()
@@ -106,12 +141,22 @@ class MaintenanceUi(private val context: Context, private val m: Maintenance) {
     }
 
     private fun askItem(r: Maintenance.Reminder) {
+        val every = r.everyKm?.let { "\n" + context.getString(R.string.mt_line_every, km(it.toDouble())) }.orEmpty()
         AlertDialog.Builder(context)
             .setTitle(r.title)
-            .setMessage(line(r))
+            .setMessage(line(r) + "\n" + context.getString(R.string.mt_line_due, km(r.dueKm)) + every)
             .setPositiveButton(R.string.mt_done) { _, _ -> m.done(r.id); open() }
-            .setNeutralButton(R.string.mt_delete) { _, _ -> m.remove(r.id); open() }
-            .setNegativeButton(R.string.action_cancel) { _, _ -> open() }
+            .setNegativeButton(R.string.mt_edit) { _, _ -> askAdd(r) }
+            .setNeutralButton(R.string.mt_delete) { _, _ -> confirmDelete(r) }
+            .setOnCancelListener { open() }
+            .show()
+    }
+
+    private fun confirmDelete(r: Maintenance.Reminder) {
+        AlertDialog.Builder(context)
+            .setMessage(context.getString(R.string.mt_delete_q, r.title))
+            .setPositiveButton(R.string.mt_delete) { _, _ -> m.remove(r.id); open() }
+            .setNegativeButton(R.string.action_cancel) { _, _ -> askItem(r) }
             .show()
     }
 
